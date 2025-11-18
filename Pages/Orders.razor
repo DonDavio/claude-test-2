@@ -1,0 +1,183 @@
+@page "/orders"
+@using IBTradingApp.Models
+@inject OrderService OrderService
+@inject IBClientService IBClient
+@implements IDisposable
+
+<PageTitle>Orders - IB Trading</PageTitle>
+
+<h1>Order Management</h1>
+
+@if (!IBClient.IsConnected)
+{
+    <div class="alert alert-warning" role="alert">
+        <strong>Not Connected:</strong> Please connect to Interactive Brokers TWS or Gateway.
+    </div>
+}
+
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0">All Orders (@OrderService.GetAllOrders().Count())</h5>
+        <div>
+            <select class="form-select form-select-sm" @bind="filterStatus" style="width: auto; display: inline-block;">
+                <option value="">All Statuses</option>
+                <option value="Submitted">Submitted</option>
+                <option value="Filled">Filled</option>
+                <option value="Cancelled">Cancelled</option>
+            </select>
+        </div>
+    </div>
+    <div class="card-body">
+        @if (!OrderService.GetAllOrders().Any())
+        {
+            <p class="text-muted">No orders yet. Place your first order from the Trading page.</p>
+        }
+        else
+        {
+            var filteredOrders = string.IsNullOrEmpty(filterStatus)
+                ? OrderService.GetAllOrders()
+                : OrderService.GetAllOrders().Where(o => o.Status == filterStatus);
+
+            @if (!filteredOrders.Any())
+            {
+                <p class="text-muted">No orders match the selected filter.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead>
+                            <tr>
+                                <th>Order ID</th>
+                                <th>Symbol</th>
+                                <th>Action</th>
+                                <th>Type</th>
+                                <th>Quantity</th>
+                                <th>Limit Price</th>
+                                <th>Stop Price</th>
+                                <th>Status</th>
+                                <th>Filled Qty</th>
+                                <th>Filled Price</th>
+                                <th>Created At</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var order in filteredOrders)
+                            {
+                                <tr>
+                                    <td><strong>#@order.OrderId</strong></td>
+                                    <td>@order.Symbol</td>
+                                    <td>
+                                        <span class="badge bg-@(order.Action == "BUY" ? "success" : "danger")">
+                                            @order.Action
+                                        </span>
+                                    </td>
+                                    <td>@order.OrderType</td>
+                                    <td>@order.Quantity</td>
+                                    <td>@(order.LimitPrice.HasValue ? "$" + order.LimitPrice.Value.ToString("N2") : "-")</td>
+                                    <td>@(order.StopPrice.HasValue ? "$" + order.StopPrice.Value.ToString("N2") : "-")</td>
+                                    <td>
+                                        <span class="badge bg-@GetStatusColor(order.Status)">
+                                            @order.Status
+                                        </span>
+                                    </td>
+                                    <td>@order.FilledQuantity</td>
+                                    <td>@(order.FilledPrice.HasValue ? "$" + order.FilledPrice.Value.ToString("N2") : "-")</td>
+                                    <td>@order.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                                    <td>
+                                        @if (order.Status == "Submitted")
+                                        {
+                                            <button class="btn btn-sm btn-danger" @onclick="() => CancelOrder(order.OrderId)">
+                                                Cancel
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">-</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-md-3">
+        <div class="card">
+            <div class="card-body text-center">
+                <h6 class="text-muted">Total Orders</h6>
+                <h2>@OrderService.GetAllOrders().Count()</h2>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card">
+            <div class="card-body text-center">
+                <h6 class="text-muted">Filled Orders</h6>
+                <h2 class="text-success">@OrderService.GetAllOrders().Count(o => o.Status == "Filled")</h2>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card">
+            <div class="card-body text-center">
+                <h6 class="text-muted">Pending Orders</h6>
+                <h2 class="text-primary">@OrderService.GetAllOrders().Count(o => o.Status == "Submitted")</h2>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card">
+            <div class="card-body text-center">
+                <h6 class="text-muted">Cancelled Orders</h6>
+                <h2 class="text-danger">@OrderService.GetAllOrders().Count(o => o.Status == "Cancelled")</h2>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private string filterStatus = "";
+    private System.Threading.Timer? timer;
+
+    protected override void OnInitialized()
+    {
+        OrderService.OrderStatusChanged += OnOrderStatusChanged;
+
+        // Refresh UI every second
+        timer = new System.Threading.Timer(_ => InvokeAsync(StateHasChanged), null, 1000, 1000);
+    }
+
+    private async Task CancelOrder(int orderId)
+    {
+        await OrderService.CancelOrder(orderId);
+    }
+
+    private void OnOrderStatusChanged(object? sender, Order order)
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    private string GetStatusColor(string status)
+    {
+        return status switch
+        {
+            "Filled" => "success",
+            "Cancelled" => "danger",
+            "Submitted" => "primary",
+            _ => "secondary"
+        };
+    }
+
+    public void Dispose()
+    {
+        OrderService.OrderStatusChanged -= OnOrderStatusChanged;
+        timer?.Dispose();
+    }
+}

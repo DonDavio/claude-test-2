@@ -1,0 +1,207 @@
+@page "/trading"
+@using IBTradingApp.Models
+@inject OrderService OrderService
+@inject MarketDataService MarketData
+@inject IBClientService IBClient
+@implements IDisposable
+
+<PageTitle>Trading - IB Trading</PageTitle>
+
+<h1>Trading</h1>
+
+@if (!IBClient.IsConnected)
+{
+    <div class="alert alert-warning" role="alert">
+        <strong>Not Connected:</strong> Please connect to Interactive Brokers TWS or Gateway to place orders.
+    </div>
+}
+else
+{
+    <div class="card mb-4">
+        <div class="card-header">
+            <h5>Place Order</h5>
+        </div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label">Symbol</label>
+                    <input type="text" class="form-control" @bind="orderRequest.Symbol" placeholder="e.g., AAPL" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Action</label>
+                    <select class="form-select" @bind="orderRequest.Action">
+                        <option value="BUY">BUY</option>
+                        <option value="SELL">SELL</option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Quantity</label>
+                    <input type="number" class="form-control" @bind="orderRequest.Quantity" min="1" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Order Type</label>
+                    <select class="form-select" @bind="orderRequest.OrderType">
+                        <option value="MKT">Market</option>
+                        <option value="LMT">Limit</option>
+                        <option value="STP">Stop</option>
+                        <option value="STP LMT">Stop Limit</option>
+                    </select>
+                </div>
+                @if (orderRequest.OrderType == "LMT" || orderRequest.OrderType == "STP LMT")
+                {
+                    <div class="col-md-2">
+                        <label class="form-label">Limit Price</label>
+                        <input type="number" class="form-control" @bind="orderRequest.LimitPrice" step="0.01" />
+                    </div>
+                }
+                @if (orderRequest.OrderType == "STP" || orderRequest.OrderType == "STP LMT")
+                {
+                    <div class="col-md-2">
+                        <label class="form-label">Stop Price</label>
+                        <input type="number" class="form-control" @bind="orderRequest.StopPrice" step="0.01" />
+                    </div>
+                }
+            </div>
+
+            @if (!string.IsNullOrEmpty(orderMessage))
+            {
+                <div class="alert @(orderSuccess ? "alert-success" : "alert-danger") mt-3" role="alert">
+                    @orderMessage
+                </div>
+            }
+
+            <div class="mt-3">
+                <button class="btn btn-success me-2" @onclick="PlaceOrder" disabled="@string.IsNullOrWhiteSpace(orderRequest.Symbol)">
+                    Place Order
+                </button>
+                <button class="btn btn-secondary" @onclick="ResetForm">
+                    Reset
+                </button>
+            </div>
+
+            @if (MarketData.GetAllStocks().Any())
+            {
+                <div class="mt-3">
+                    <p class="text-muted">Quick trade from watchlist:</p>
+                    @foreach (var stock in MarketData.GetAllStocks().Take(5))
+                    {
+                        <button class="btn btn-sm btn-outline-success me-2" @onclick="() => QuickBuy(stock.Symbol)">
+                            BUY @stock.Symbol
+                        </button>
+                        <button class="btn btn-sm btn-outline-danger me-2" @onclick="() => QuickSell(stock.Symbol)">
+                            SELL @stock.Symbol
+                        </button>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h5>Market Data</h5>
+        </div>
+        <div class="card-body">
+            @if (!MarketData.GetAllStocks().Any())
+            {
+                <p class="text-muted">No stocks in watchlist. Add stocks from the Watchlist page.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead>
+                            <tr>
+                                <th>Symbol</th>
+                                <th>Last Price</th>
+                                <th>Bid</th>
+                                <th>Ask</th>
+                                <th>Change</th>
+                                <th>Volume</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var stock in MarketData.GetAllStocks().OrderBy(s => s.Symbol))
+                            {
+                                <tr>
+                                    <td><strong>@stock.Symbol</strong></td>
+                                    <td>$@stock.LastPrice.ToString("N2")</td>
+                                    <td>$@stock.Bid.ToString("N2")</td>
+                                    <td>$@stock.Ask.ToString("N2")</td>
+                                    <td class="@(stock.ChangePercent >= 0 ? "text-success" : "text-danger")">
+                                        @(stock.ChangePercent >= 0 ? "+" : "")@stock.ChangePercent.ToString("N2")%
+                                    </td>
+                                    <td>@stock.Volume.ToString("N0")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private OrderRequest orderRequest = new();
+    private string orderMessage = "";
+    private bool orderSuccess = false;
+    private System.Threading.Timer? timer;
+
+    protected override void OnInitialized()
+    {
+        MarketData.StockPriceUpdated += OnStockPriceUpdated;
+
+        // Refresh UI every second
+        timer = new System.Threading.Timer(_ => InvokeAsync(StateHasChanged), null, 1000, 1000);
+    }
+
+    private async Task PlaceOrder()
+    {
+        var order = await OrderService.PlaceOrder(orderRequest);
+
+        if (order != null)
+        {
+            orderSuccess = true;
+            orderMessage = $"Order placed successfully! Order ID: {order.OrderId}";
+            ResetForm();
+        }
+        else
+        {
+            orderSuccess = false;
+            orderMessage = "Failed to place order. Please check your connection and try again.";
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task QuickBuy(string symbol)
+    {
+        orderRequest.Symbol = symbol;
+        orderRequest.Action = "BUY";
+        await PlaceOrder();
+    }
+
+    private async Task QuickSell(string symbol)
+    {
+        orderRequest.Symbol = symbol;
+        orderRequest.Action = "SELL";
+        await PlaceOrder();
+    }
+
+    private void ResetForm()
+    {
+        orderRequest = new OrderRequest { Quantity = 100 };
+    }
+
+    private void OnStockPriceUpdated(object? sender, Stock stock)
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        MarketData.StockPriceUpdated -= OnStockPriceUpdated;
+        timer?.Dispose();
+    }
+}

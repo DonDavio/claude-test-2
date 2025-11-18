@@ -1,0 +1,194 @@
+@page "/charts"
+@using IBTradingApp.Models
+@inject HistoricalDataService HistoricalData
+@inject IBClientService IBClient
+
+<PageTitle>Charts - IB Trading</PageTitle>
+
+<h1>Historical Charts</h1>
+
+@if (!IBClient.IsConnected)
+{
+    <div class="alert alert-warning" role="alert">
+        <strong>Not Connected:</strong> Please connect to Interactive Brokers TWS or Gateway.
+    </div>
+}
+else
+{
+    <div class="card mb-4">
+        <div class="card-header">
+            <h5>Chart Settings</h5>
+        </div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label">Symbol</label>
+                    <input type="text" class="form-control" @bind="symbol" placeholder="e.g., AAPL" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Duration</label>
+                    <select class="form-select" @bind="duration">
+                        <option value="1 M">1 Month</option>
+                        <option value="3 M">3 Months</option>
+                        <option value="6 M">6 Months</option>
+                        <option value="1 Y">1 Year</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Bar Size</label>
+                    <select class="form-select" @bind="barSize">
+                        <option value="1 day">1 Day</option>
+                        <option value="1 hour">1 Hour</option>
+                        <option value="30 mins">30 Minutes</option>
+                        <option value="15 mins">15 Minutes</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">&nbsp;</label>
+                    <button class="btn btn-primary w-100" @onclick="LoadChart" disabled="@string.IsNullOrWhiteSpace(symbol)">
+                        Load Chart
+                    </button>
+                </div>
+            </div>
+
+            <div class="mt-3">
+                <p class="text-muted">Quick load:</p>
+                <button class="btn btn-sm btn-outline-primary me-2" @onclick="() => QuickLoad(\"AAPL\")">AAPL</button>
+                <button class="btn btn-sm btn-outline-primary me-2" @onclick="() => QuickLoad(\"MSFT\")">MSFT</button>
+                <button class="btn btn-sm btn-outline-primary me-2" @onclick="() => QuickLoad(\"GOOGL\")">GOOGL</button>
+                <button class="btn btn-sm btn-outline-primary me-2" @onclick="() => QuickLoad(\"AMZN\")">AMZN</button>
+                <button class="btn btn-sm btn-outline-primary me-2" @onclick="() => QuickLoad(\"TSLA\")">TSLA</button>
+            </div>
+        </div>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+            <p class="mt-2">Loading historical data...</p>
+        </div>
+    }
+    else if (historicalBars.Any())
+    {
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5>@symbol - Price Chart</h5>
+            </div>
+            <div class="card-body">
+                <div class="chart-container">
+                    <canvas id="priceChart" style="max-height: 400px;"></canvas>
+                    <!-- In a production app, you would use a charting library like Chart.js or Blazor Charts -->
+                    <div class="text-center text-muted mt-3">
+                        <p>Chart visualization area</p>
+                        <p class="small">In a production application, integrate a charting library like:</p>
+                        <ul class="list-unstyled small">
+                            <li>• Chart.js with Blazor wrapper</li>
+                            <li>• Radzen Blazor Charts</li>
+                            <li>• Syncfusion Blazor Charts</li>
+                            <li>• ApexCharts for Blazor</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h5>Historical Data - @symbol (@historicalBars.Count bars)</h5>
+            </div>
+            <div class="card-body">
+                <div class="table-responsive" style="max-height: 400px; overflow-y: auto;">
+                    <table class="table table-sm table-hover">
+                        <thead class="sticky-top bg-white">
+                            <tr>
+                                <th>Date</th>
+                                <th>Open</th>
+                                <th>High</th>
+                                <th>Low</th>
+                                <th>Close</th>
+                                <th>Volume</th>
+                                <th>WAP</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var bar in historicalBars.OrderByDescending(b => b.Date))
+                            {
+                                <tr>
+                                    <td>@bar.Date.ToString("yyyy-MM-dd")</td>
+                                    <td>$@bar.Open.ToString("N2")</td>
+                                    <td class="text-success">$@bar.High.ToString("N2")</td>
+                                    <td class="text-danger">$@bar.Low.ToString("N2")</td>
+                                    <td><strong>$@bar.Close.ToString("N2")</strong></td>
+                                    <td>@bar.Volume.ToString("N0")</td>
+                                    <td>$@bar.WAP.ToString("N2")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="mt-3">
+                    <div class="row">
+                        <div class="col-md-3">
+                            <div class="stat-card">
+                                <h6>Highest</h6>
+                                <h4 class="text-success">$@historicalBars.Max(b => b.High).ToString("N2")</h4>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="stat-card">
+                                <h6>Lowest</h6>
+                                <h4 class="text-danger">$@historicalBars.Min(b => b.Low).ToString("N2")</h4>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="stat-card">
+                                <h6>Average Close</h6>
+                                <h4>$@historicalBars.Average(b => b.Close).ToString("N2")</h4>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="stat-card">
+                                <h6>Total Volume</h6>
+                                <h4>@historicalBars.Sum(b => b.Volume).ToString("N0")</h4>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private string symbol = "";
+    private string duration = "1 M";
+    private string barSize = "1 day";
+    private List<HistoricalBar> historicalBars = new();
+    private bool isLoading = false;
+
+    private async Task LoadChart()
+    {
+        if (string.IsNullOrWhiteSpace(symbol))
+            return;
+
+        isLoading = true;
+        historicalBars.Clear();
+        StateHasChanged();
+
+        var data = await HistoricalData.GetHistoricalData(symbol.ToUpper().Trim(), duration, barSize);
+        historicalBars = data;
+
+        isLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task QuickLoad(string stockSymbol)
+    {
+        symbol = stockSymbol;
+        await LoadChart();
+    }
+}

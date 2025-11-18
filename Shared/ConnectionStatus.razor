@@ -1,0 +1,40 @@
+@inject IBClientService IBClient
+@implements IDisposable
+
+<div class="connection-status">
+    @if (isConnected)
+    {
+        <span class="badge bg-success">Connected to IB</span>
+    }
+    else
+    {
+        <span class="badge bg-danger">Disconnected</span>
+        <button class="btn btn-sm btn-primary ms-2" @onclick="Connect">Connect</button>
+    }
+</div>
+
+@code {
+    private bool isConnected = false;
+
+    protected override void OnInitialized()
+    {
+        IBClient.ConnectionStatusChanged += OnConnectionStatusChanged;
+        isConnected = IBClient.IsConnected;
+    }
+
+    private async Task Connect()
+    {
+        await IBClient.ConnectAsync();
+    }
+
+    private void OnConnectionStatusChanged(object? sender, bool connected)
+    {
+        isConnected = connected;
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        IBClient.ConnectionStatusChanged -= OnConnectionStatusChanged;
+    }
+}

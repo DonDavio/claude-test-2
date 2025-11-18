@@ -1,0 +1,160 @@
+@page "/watchlist"
+@inject MarketDataService MarketData
+@inject IBClientService IBClient
+@implements IDisposable
+
+<PageTitle>Watchlist - IB Trading</PageTitle>
+
+<h1>Watchlist</h1>
+
+@if (!IBClient.IsConnected)
+{
+    <div class="alert alert-warning" role="alert">
+        <strong>Not Connected:</strong> Please connect to Interactive Brokers TWS or Gateway.
+    </div>
+}
+else
+{
+    <div class="card mb-4">
+        <div class="card-header">
+            <h5>Add Stock to Watchlist</h5>
+        </div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <input type="text" class="form-control" @bind="symbolInput" placeholder="Enter symbol (e.g., AAPL)" />
+                </div>
+                <div class="col-md-2">
+                    <button class="btn btn-primary" @onclick="AddSymbol" disabled="@string.IsNullOrWhiteSpace(symbolInput)">
+                        Add Stock
+                    </button>
+                </div>
+            </div>
+            @if (!string.IsNullOrEmpty(errorMessage))
+            {
+                <div class="alert alert-danger mt-3" role="alert">
+                    @errorMessage
+                </div>
+            }
+            <div class="mt-3">
+                <p class="text-muted">Popular stocks:</p>
+                <button class="btn btn-sm btn-outline-primary me-2" @onclick="() => AddPopularStock(\"AAPL\")">AAPL</button>
+                <button class="btn btn-sm btn-outline-primary me-2" @onclick="() => AddPopularStock(\"MSFT\")">MSFT</button>
+                <button class="btn btn-sm btn-outline-primary me-2" @onclick="() => AddPopularStock(\"GOOGL\")">GOOGL</button>
+                <button class="btn btn-sm btn-outline-primary me-2" @onclick="() => AddPopularStock(\"AMZN\")">AMZN</button>
+                <button class="btn btn-sm btn-outline-primary me-2" @onclick="() => AddPopularStock(\"TSLA\")">TSLA</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h5>Active Watchlist (@MarketData.GetAllStocks().Count() stocks)</h5>
+        </div>
+        <div class="card-body">
+            @if (!MarketData.GetAllStocks().Any())
+            {
+                <p class="text-muted">No stocks in watchlist. Add some stocks above to get started.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead>
+                            <tr>
+                                <th>Symbol</th>
+                                <th>Last Price</th>
+                                <th>Change</th>
+                                <th>Change %</th>
+                                <th>Bid</th>
+                                <th>Ask</th>
+                                <th>Volume</th>
+                                <th>Last Update</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var stock in MarketData.GetAllStocks().OrderBy(s => s.Symbol))
+                            {
+                                <tr>
+                                    <td><strong>@stock.Symbol</strong></td>
+                                    <td>$@stock.LastPrice.ToString("N2")</td>
+                                    <td class="@(stock.Change >= 0 ? "text-success" : "text-danger")">
+                                        @(stock.Change >= 0 ? "+" : "")@stock.Change.ToString("N2")
+                                    </td>
+                                    <td class="@(stock.ChangePercent >= 0 ? "text-success" : "text-danger")">
+                                        @(stock.ChangePercent >= 0 ? "+" : "")@stock.ChangePercent.ToString("N2")%
+                                    </td>
+                                    <td>$@stock.Bid.ToString("N2")</td>
+                                    <td>$@stock.Ask.ToString("N2")</td>
+                                    <td>@stock.Volume.ToString("N0")</td>
+                                    <td>@stock.LastUpdate.ToString("HH:mm:ss")</td>
+                                    <td>
+                                        <button class="btn btn-sm btn-danger" @onclick="() => RemoveSymbol(stock.Symbol)">
+                                            Remove
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private string symbolInput = "";
+    private string errorMessage = "";
+    private System.Threading.Timer? timer;
+
+    protected override void OnInitialized()
+    {
+        MarketData.StockPriceUpdated += OnStockPriceUpdated;
+
+        // Refresh UI every second
+        timer = new System.Threading.Timer(_ => InvokeAsync(StateHasChanged), null, 1000, 1000);
+    }
+
+    private async Task AddSymbol()
+    {
+        if (string.IsNullOrWhiteSpace(symbolInput))
+            return;
+
+        errorMessage = "";
+        var symbol = symbolInput.ToUpper().Trim();
+
+        var stock = await MarketData.SubscribeToMarketData(symbol);
+        if (stock != null)
+        {
+            symbolInput = "";
+        }
+        else
+        {
+            errorMessage = $"Failed to add {symbol}. Make sure you're connected to IB TWS.";
+        }
+    }
+
+    private async Task AddPopularStock(string symbol)
+    {
+        symbolInput = symbol;
+        await AddSymbol();
+    }
+
+    private void RemoveSymbol(string symbol)
+    {
+        MarketData.UnsubscribeFromMarketData(symbol);
+    }
+
+    private void OnStockPriceUpdated(object? sender, Stock stock)
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        MarketData.StockPriceUpdated -= OnStockPriceUpdated;
+        timer?.Dispose();
+    }
+}

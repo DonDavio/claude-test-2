@@ -1,0 +1,166 @@
+@page "/"
+@inject MarketDataService MarketData
+@inject OrderService OrderService
+@inject IBClientService IBClient
+@implements IDisposable
+
+<PageTitle>Dashboard - IB Trading</PageTitle>
+
+<h1>Trading Dashboard</h1>
+
+@if (!IBClient.IsConnected)
+{
+    <div class="alert alert-warning" role="alert">
+        <strong>Not Connected:</strong> Please connect to Interactive Brokers TWS or Gateway.
+    </div>
+}
+else
+{
+    <div class="row">
+        <div class="col-md-6">
+            <div class="card mb-4">
+                <div class="card-header">
+                    <h5>Quick Stats</h5>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-6">
+                            <div class="stat-card">
+                                <h6>Active Stocks</h6>
+                                <h3>@MarketData.GetAllStocks().Count()</h3>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <div class="stat-card">
+                                <h6>Total Orders</h6>
+                                <h3>@OrderService.GetAllOrders().Count()</h3>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6">
+            <div class="card mb-4">
+                <div class="card-header">
+                    <h5>Recent Orders</h5>
+                </div>
+                <div class="card-body">
+                    @if (!OrderService.GetAllOrders().Any())
+                    {
+                        <p class="text-muted">No orders placed yet</p>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-sm">
+                                <thead>
+                                    <tr>
+                                        <th>Symbol</th>
+                                        <th>Action</th>
+                                        <th>Qty</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var order in OrderService.GetAllOrders().Take(5))
+                                    {
+                                        <tr>
+                                            <td>@order.Symbol</td>
+                                            <td>@order.Action</td>
+                                            <td>@order.Quantity</td>
+                                            <td><span class="badge bg-@GetStatusColor(order.Status)">@order.Status</span></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h5>Market Watch</h5>
+        </div>
+        <div class="card-body">
+            @if (!MarketData.GetAllStocks().Any())
+            {
+                <p class="text-muted">No stocks in watchlist. Add stocks from the Watchlist page.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead>
+                            <tr>
+                                <th>Symbol</th>
+                                <th>Last Price</th>
+                                <th>Change</th>
+                                <th>Change %</th>
+                                <th>Bid</th>
+                                <th>Ask</th>
+                                <th>Volume</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var stock in MarketData.GetAllStocks().OrderBy(s => s.Symbol))
+                            {
+                                <tr>
+                                    <td><strong>@stock.Symbol</strong></td>
+                                    <td>$@stock.LastPrice.ToString("N2")</td>
+                                    <td class="@(stock.Change >= 0 ? "text-success" : "text-danger")">
+                                        @stock.Change.ToString("N2")
+                                    </td>
+                                    <td class="@(stock.ChangePercent >= 0 ? "text-success" : "text-danger")">
+                                        @stock.ChangePercent.ToString("N2")%
+                                    </td>
+                                    <td>$@stock.Bid.ToString("N2")</td>
+                                    <td>$@stock.Ask.ToString("N2")</td>
+                                    <td>@stock.Volume.ToString("N0")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private System.Threading.Timer? timer;
+
+    protected override void OnInitialized()
+    {
+        MarketData.StockPriceUpdated += OnStockPriceUpdated;
+
+        // Refresh UI every second
+        timer = new System.Threading.Timer(_ => InvokeAsync(StateHasChanged), null, 1000, 1000);
+    }
+
+    private void OnStockPriceUpdated(object? sender, Stock stock)
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    private string GetStatusColor(string status)
+    {
+        return status switch
+        {
+            "Filled" => "success",
+            "Cancelled" => "danger",
+            "Submitted" => "primary",
+            _ => "secondary"
+        };
+    }
+
+    public void Dispose()
+    {
+        MarketData.StockPriceUpdated -= OnStockPriceUpdated;
+        timer?.Dispose();
+    }
+}
